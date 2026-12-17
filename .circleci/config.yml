@@ -1,0 +1,87 @@
+version: 2.1
+
+jobs:
+  moltenvk:
+    macos:
+      xcode: 26.6
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Build MoltenVK (standard)
+          command: scripts/build-moltenvk.sh standard --out /tmp/out
+      - persist_to_workspace:
+          root: /tmp/out
+          paths:
+            - .
+
+  vulkan-loader:
+    macos:
+      xcode: 26.6
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Build Vulkan loader
+          command: scripts/build-vulkan-loader.sh --out /tmp/out
+      - persist_to_workspace:
+          root: /tmp/out
+          paths:
+            - .
+
+  build-app:
+    macos:
+      xcode: 26.6
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Show toolchain
+          command: |
+            xcodebuild -version
+            swift --version
+      - attach_workspace:
+          at: /tmp/deps
+      - run:
+          name: Build app with bundled libraries
+          command: |
+            ls -la /tmp/deps
+            MOLTENVK_BUNDLE="$(ls -d /tmp/deps/MoltenVK-standard-*/ | head -1)"
+            VULKAN_LOADER="$(ls -d /tmp/deps/vulkan-sdk-*/ | head -1)"
+            export MOLTENVK_BUNDLE VULKAN_LOADER
+            echo "MoltenVK bundle: $MOLTENVK_BUNDLE"
+            echo "Vulkan loader:   $VULKAN_LOADER"
+            scripts/build-app.sh
+      - run:
+          name: Check bundled libraries and dependencies
+          command: |
+            APP="build/GPTK Patcher Tool.app"
+            test -f "$APP/Contents/Resources/MoltenVK/standard/libMoltenVK.dylib"
+            test -f "$APP/Contents/Resources/KosmicKrisp/libMoltenVK.dylib"
+            test -f "$APP/Contents/Resources/KosmicKrisp/libvulkan.1.dylib"
+            test -f "$APP/Contents/Resources/KosmicKrisp/vulkan-probe"
+            echo "Dependencies of the app binary:"
+            otool -L "$APP/Contents/MacOS/GPTKPatcher"
+            if otool -L "$APP/Contents/MacOS/GPTKPatcher" | grep -E '/opt/homebrew|/usr/local'; then
+              echo "Found a non-system dependency" >&2
+              exit 1
+            fi
+      - run:
+          name: Run regression tests
+          command: scripts/test.sh
+      - run:
+          name: Package
+          command: ditto -c -k --keepParent "build/GPTK Patcher Tool.app" "GPTK-Patcher-Tool-fork.zip"
+      - store_artifacts:
+          path: GPTK-Patcher-Tool-fork.zip
+          destination: GPTK-Patcher-Tool-fork.zip
+
+workflows:
+  build:
+    jobs:
+      - moltenvk
+      - vulkan-loader
+      - build-app:
+          requires:
+            - moltenvk
+            - vulkan-loader
