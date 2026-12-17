@@ -753,11 +753,15 @@ final class StabilityTests: XCTestCase {
         try assertSigned(app.url)
     }
 
-    func testUntrackedModificationOfSourceIsRejected() throws {
+    func testUntrackedModificationOfSourceIsAccepted() throws {
+        // Fork change: the source app's signature is not verified, so an app with files added
+        // after signing still patches and the result gets a fresh local signature.
         let (app, kit) = try fixture()
-        try Data("modified".utf8).write(to: app.globalConfig)
-        XCTAssertThrowsError(try PatchJob(request: request(app, kit), log: { _ in }).run())
-        XCTAssertFalse(fm.fileExists(atPath: root.appendingPathComponent("Patched.app").path))
+        try Data("modified".utf8).write(to: app.url.appendingPathComponent("Contents/untracked.txt"))
+        let result = try PatchJob(request: request(app, kit), log: { _ in }).run()
+        try assertSigned(result)
+        let patched = try CrossOverBundle(url: result)
+        XCTAssertEqual(D3DMetalInfo.read(inLib: try patched.gptkDirectory()).version, "4.0b2")
     }
 
     func testPayloadAllowsFrameworkLinksButRejectsEscapingLinks() throws {
