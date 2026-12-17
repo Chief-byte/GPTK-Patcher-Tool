@@ -38,9 +38,13 @@ enum AppSigning {
         try backup.capture(executable)
         try backup.capture(signature)
 
-        let result = try Shell.check("/usr/bin/codesign", ["--display", "--entitlements", "-", "--xml", bundle.url.path], token: token)
+        // Fork change: an unsigned or locally rebuilt CrossOver has no signature to read
+        // entitlements from, so treat a failed display as "no entitlements" instead of aborting.
+        let result = try Shell.run("/usr/bin/codesign", ["--display", "--entitlements", "-", "--xml", bundle.url.path], token: token)
         var entitlements: [String: Any] = [:]
-        if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if result.status != 0 {
+            log("The original CrossOver has no readable signature; signing the patched copy with minimal entitlements.")
+        } else if !result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard let parsed = try PropertyListSerialization.propertyList(from: Data(result.stdout.utf8), format: nil) as? [String: Any] else {
                 throw PatchError.io("Could not read CrossOver's signing entitlements.")
             }
