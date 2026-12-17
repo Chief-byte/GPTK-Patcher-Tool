@@ -22,6 +22,12 @@ jobs:
     steps:
       - checkout
       - run:
+          name: Install CMake and Ninja
+          command: |
+            if ! command -v cmake >/dev/null || ! command -v ninja >/dev/null; then
+              brew install cmake ninja
+            fi
+      - run:
           name: Build Vulkan loader
           command: scripts/build-vulkan-loader.sh --out /tmp/out
       - persist_to_workspace:
