@@ -56,12 +56,39 @@ enum AppSigning {
         let plist = backup.directory.appendingPathComponent("entitlements.plist")
         try PropertyListSerialization.data(fromPropertyList: entitlements, format: .xml, options: 0).write(to: plist)
         log("Signing the modified app locally, preserving its embedded libraries and entitlements…")
-        try Shell.check("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none",
-                         "--preserve-metadata=identifier,flags,runtime", "--entitlements", plist.path, bundle.url.path], token: token)
+        // Fork change: an unsigned source can contain loose scripts or helpers that codesign
+        // reports as unsigned nested code (e.g. Contents/MacOS/pco.sh). Sign such components
+        // ad-hoc and retry the bundle signature instead of failing the whole patch.
+        var signedNested = Set<String>()
+        while true {
+            let signing = try Shell.run("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none",
+                                     "--preserve-metadata=identifier,flags,runtime", "--entitlements", plist.path, bundle.url.path], token: token)
+            if signing.status == 0 { break }
+            guard let nested = Self.unsignedSubcomponent(in: signing.stderr, under: bundle.url),
+                  signedNested.insert(nested.path).inserted, signedNested.count <= 64 else {
+                throw PatchError.command("/usr/bin/codesign --force --sign - \(bundle.url.path)", signing)
+            }
+            log("Signing nested component \(nested.lastPathComponent) locally…")
+            try backup.capture(nested)
+            try Shell.check("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", nested.path], token: token)
+        }
         let cleared = try Quarantine.strip(under: bundle.url, backup: backup, token: token)
         if cleared > 0 { log("Cleared download metadata from \(cleared) item(s) in the local patched app.") }
         try Shell.check("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle.url.path], token: token)
         log("Verified the patched app's signature. This is a local build, not a CodeWeavers-signed distribution.")
+    }
+
+    /// Extract the offending path from codesign's "In subcomponent: <path>" error, restricted to the bundle.
+    private static func unsignedSubcomponent(in stderr: String, under bundle: URL) -> URL? {
+        let root = bundle.resolvingSymlinksInPath().path
+        for line in stderr.split(whereSeparator: \.isNewline) {
+            guard let range = line.range(of: "In subcomponent: ") else { continue }
+            let raw = line[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            let url = URL(fileURLWithPath: raw).resolvingSymlinksInPath()
+            guard FileSafety.exists(url), url.path.hasPrefix(root + "/") else { continue }
+            return url
+        }
+        return nil
     }
 }
 
