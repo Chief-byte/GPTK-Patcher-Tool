@@ -24,12 +24,10 @@ enum AppSigning {
             log("Previously patched CrossOver; its local signature will be renewed.")
             return
         }
-        let result = try Shell.run("/usr/bin/codesign", ["--verify", "--strict", bundle.url.path], token: token)
         try token.checkpoint()
-        guard result.status == 0 else {
-            throw PatchError.io("The original CrossOver's signature is invalid. Start with a fresh CrossOver download from CodeWeavers, then patch that copy. \(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))")
-        }
-        log("Verified the original CrossOver signature.")
+        // Fork change: the source app's signature is not checked, so unsigned or locally
+        // modified CrossOver builds can be patched. `seal` still re-signs the patched copy.
+        log("Skipping the original CrossOver signature check (fork build).")
     }
 
     static func seal(_ bundle: CrossOverBundle, backup: FileBackup, token: CancellationToken? = nil,
