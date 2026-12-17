@@ -754,10 +754,11 @@ final class StabilityTests: XCTestCase {
     }
 
     func testUntrackedModificationOfSourceIsAccepted() throws {
-        // Fork change: the source app's signature is not verified, so an app with files added
-        // after signing still patches and the result gets a fresh local signature.
+        // Fork change: the source app's signature is not verified, so an app modified after
+        // signing still patches and the result gets a fresh local signature.
         let (app, kit) = try fixture()
-        try Data("modified".utf8).write(to: app.url.appendingPathComponent("Contents/untracked.txt"))
+        let dxmt = app.url.appendingPathComponent("Contents/SharedSupport/CrossOver/lib/dxmt/x86_64-windows/d3d11.dll")
+        try Data("modified".utf8).write(to: dxmt)
         let result = try PatchJob(request: request(app, kit), log: { _ in }).run()
         try assertSigned(result)
         let patched = try CrossOverBundle(url: result)
