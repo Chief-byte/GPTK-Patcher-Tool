@@ -77,9 +77,12 @@ struct PatchedAppSettings: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if scope == .allBottles, !overrides.isEmpty {
-                    Text("These bottles have their own settings: " + overrides.prefix(3).joined(separator: "; ")
-                         + (overrides.count > 3 ? "; and \(overrides.count - 3) more" : "")
-                         + ". Choose one above to change it.")
+                    // Split the text out of the view builder: Xcode 26.6's Swift compiler times out
+                    // type-checking the inline string concatenation.
+                    let extra = overrides.count > 3 ? "; and \(overrides.count - 3) more" : ""
+                    let names = overrides.prefix(3).joined(separator: "; ")
+                    let summary = "These bottles have their own settings: \(names)\(extra). Choose one above to change it."
+                    Text(summary)
                         .font(.caption)
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
